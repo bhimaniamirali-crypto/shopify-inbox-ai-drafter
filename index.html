@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reply review</title>
+<style>
+:root{--bg:#f3f4f2;--panel:#fff;--ink:#1d2521;--muted:#5c6861;--line:#d9ded9;--accent:#17694a;--on:#fff;--soft:#e4f0ea;--warn:#fff3d6;--warnink:#684800}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#141816;--panel:#1d2320;--ink:#e8ede9;--muted:#a0ada5;--line:#343d38;--accent:#6fcaa2;--on:#10231a;--soft:#243a30;--warn:#3d3216;--warnink:#f3d58b}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif;height:100vh;display:grid;grid-template-columns:340px 1fr}
+aside{border-right:1px solid var(--line);background:var(--panel);display:flex;flex-direction:column;min-height:0}
+.top{padding:16px;border-bottom:1px solid var(--line)}
+h1{font-size:18px;margin:0 0 10px}
+select,textarea,button{font:inherit;color:inherit}
+select{width:100%;padding:7px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+#list{overflow:auto;flex:1}
+.row{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;padding:11px 16px;cursor:pointer}
+.row:hover,.row[aria-current=true]{background:var(--soft)}
+.row b{display:flex;justify-content:space-between;gap:8px}
+.row small{color:var(--muted);font-weight:400}
+.row span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+main{overflow:auto;padding:28px 32px}
+.inner{max-width:680px}
+h2{font-size:21px;line-height:1.3;margin:0}
+.meta{color:var(--muted);margin:2px 0 18px}
+blockquote{margin:0 0 22px;padding:14px 16px;background:var(--panel);border:1px solid var(--line);border-radius:4px 12px 12px 12px;overflow-wrap:anywhere}
+dl{margin:0 0 22px}dt{font-weight:600}dd{margin:0 0 12px;color:var(--muted)}
+.note{background:var(--warn);color:var(--warnink);padding:10px 14px;border-radius:6px;margin:0 0 18px}
+label{font-weight:600;display:block;margin-bottom:6px}
+textarea{width:100%;min-height:130px;padding:12px;border:1px solid var(--line);border-radius:6px;background:var(--panel);resize:vertical}
+.actions{display:flex;align-items:center;flex-wrap:wrap;gap:14px;margin-top:12px}
+#send{background:var(--accent);color:var(--on);border:0;border-radius:6px;padding:10px 26px;font-weight:600;cursor:pointer}
+#send:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.foot{color:var(--muted);font-size:13px;margin-top:12px}
+@media(max-width:760px){body{display:block;height:auto}#list{max-height:38vh}aside{border-right:0}main{padding:20px 16px}}
+</style>
+</head>
+<body>
+<aside>
+  <div class="top"><h1>Reply review</h1>
+    <select id="filter" aria-label="Filter questions">
+      <option value="open">Waiting for review</option>
+      <option value="standard">24-hour reply</option>
+      <option value="sent">Sent</option>
+      <option value="all">All questions</option>
+    </select></div>
+  <div id="list"></div>
+</aside>
+<main><div class="inner" id="detail">Loading…</div></main>
+<script>
+const $ = id => document.getElementById(id);
+const edits = {};
+let items = [], current = null;
+
+// textContent only: shopper messages are untrusted and must never be parsed as HTML.
+function el(tag, text, props = {}) {
+  const node = Object.assign(document.createElement(tag), props);
+  if (text != null) node.textContent = text;
+  return node;
+}
+const filters = {
+  open: i => !i.sent, standard: i => !i.from_column_j, sent: i => i.sent, all: () => true
+};
+const visible = () => items.filter(filters[$('filter').value]);
+
+function renderList() {
+  const rows = visible().map(i => {
+    const row = el('button', null, {className: 'row', type: 'button'});
+    const head = el('b', i.shopper);
+    head.append(el('small', i.sent ? 'Sent' : i.id));
+    row.append(head, el('span', i.question));
+    row.setAttribute('aria-current', i === current);
+    row.onclick = () => select(i);
+    return row;
+  });
+  $('list').replaceChildren(...rows);
+}
+
+function select(item) {
+  current = item;
+  renderList();
+  renderDetail();
+}
+
+function renderDetail() {
+  const i = current, d = $('detail');
+  if (!i) return d.replaceChildren(el('p', 'No questions in this view.'));
+  const facts = el('dl');
+  facts.append(el('dt', 'Column J (allergen statement)'), el('dd', i.column_j || 'Empty'));
+  const parts = [el('h2', i.product), el('p', `${i.shopper} · ${i.id} · ${i.product_id}`, {className: 'meta'}),
+                 el('blockquote', i.question), facts];
+  if (!i.sent) {
+    parts.push(el('p', i.from_column_j
+      ? 'This reply quotes column J. Check that it answers the question before sending.'
+      : i.column_j ? 'Column J does not cover this question, so the standard 24-hour reply is used.'
+      : 'Column J is empty, so the standard 24-hour reply is used.', {className: 'note'}));
+  }
+  const box = el('textarea', null, {id: 'reply', readOnly: !!i.sent});
+  box.value = i.sent ? i.sent.reply : edits[i.id] ?? i.draft;
+  const send = el('button', i.sent ? 'Sent' : 'Send', {id: 'send', type: 'button'});
+  const status = el('span', i.sent ? `Approved ${new Date(i.sent.sent_at).toLocaleString()}` : '');
+  status.setAttribute('role', 'status');
+  send.disabled = !!i.sent || !box.value.trim();
+  box.oninput = () => { edits[i.id] = box.value; send.disabled = !box.value.trim(); };
+  send.onclick = () => sendReply(i, box, send, status);
+  const actions = el('div', null, {className: 'actions'});
+  actions.append(send, status);
+  parts.push(el('label', 'Reply to shopper', {htmlFor: 'reply'}), box, actions,
+    el('p', 'Shopify Inbox is not connected yet. Send saves the approved reply to sent_replies.jsonl; it does not reach the shopper.', {className: 'foot'}));
+  d.replaceChildren(...parts);
+}
+
+async function sendReply(item, box, send, status) {
+  send.disabled = box.readOnly = true;
+  status.textContent = 'Sending…';
+  try {
+    const res = await fetch('/api/send', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({id: item.id, text: box.value})});
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error);
+    item.sent = data;
+    renderList();
+    if (current === item) renderDetail();
+  } catch (e) {
+    status.textContent = `Not sent: ${e.message}`;
+    send.disabled = box.readOnly = false;
+  }
+}
+
+$('filter').onchange = () => select(visible()[0] ?? null);
+fetch('/api/items').then(r => r.json()).then(data => { items = data; select(visible()[0] ?? null); })
+  .catch(() => { $('detail').textContent = 'Could not load the questions. Check that app.py is running.'; });
+</script>
+</body>
+</html>

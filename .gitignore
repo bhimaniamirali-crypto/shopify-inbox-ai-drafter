@@ -1,0 +1,4 @@
+.env.local
+sent_replies.jsonl
+__pycache__/
+.DS_Store
